@@ -1,0 +1,23 @@
+{
+  "name": "clearbreath-winter-smog-assistant",
+  "version": "1.0.0",
+  "description": "GenAI-powered assistant helping families and communities navigate severe winter smog and urban air pollution with tailored low-emission routines, indoor air quality hacks, and quantified impact.",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/*.test.js",
+    "test:verbose": "node --test --test-reporter=spec tests/*.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [
+    "genai",
+    "air-quality",
+    "winter-smog",
+    "sustainability",
+    "indoor-air-quality"
+  ],
+  "license": "MIT"
+}

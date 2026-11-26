@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="ClearBreath: GenAI-powered assistant helping families and communities navigate severe winter smog with tailored low-emission routines, indoor air quality hacks, and quantified impact.">
+  <title>ClearBreath — Winter Smog &amp; Clean Air Assistant</title>
+  <link rel="stylesheet" href="/styles/main.css?v=4">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header" role="banner">
+    <div class="container header-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">CB</div>
+        <div>
+          <h1 class="brand-title">ClearBreath</h1>
+          <p class="brand-subtitle">GenAI Winter Smog &amp; Urban Air Pollution Assistant</p>
+        </div>
+      </div>
+
+      <div class="header-status" aria-live="polite">
+        <span id="aqi-badge" class="aqi-badge">AQI 342 · Hazardous</span>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="container layout-grid">
+    <!-- Left Column: Location & Lifestyle Profile + Interactive Impact Simulator -->
+    <aside class="sidebar" aria-label="Household Profile and Impact Controls">
+      <section class="card" aria-labelledby="profile-heading">
+        <h2 id="profile-heading" class="card-title">1. Location &amp; Household Profile</h2>
+        <p class="card-desc">Tailor routines, indoor hacks, and impact calculations to your exact context.</p>
+
+        <form id="profile-form" class="profile-form">
+          <div class="form-group">
+            <label for="custom-city-input">Your City / Neighborhood / Address</label>
+            <input id="custom-city-input" name="customCityName" type="text" maxlength="100" placeholder="Enter your city or address (e.g., Kanpur, Indiranagar, Brooklyn)">
+          </div>
+
+          <div class="form-group">
+            <label for="location-select">Quick AQI Preset (Optional)</label>
+            <select id="location-select" name="locationId">
+              <option value="delhi-ncr">Delhi-NCR, India (AQI 342)</option>
+              <option value="lahore">Lahore, Pakistan (AQI 318)</option>
+              <option value="beijing">Beijing, China (AQI 178)</option>
+              <option value="seoul">Seoul, South Korea (AQI 158)</option>
+              <option value="salt-lake-city">Salt Lake City, USA (AQI 146)</option>
+              <option value="los-angeles">Los Angeles, USA (AQI 134)</option>
+              <option value="london">London, UK (AQI 112)</option>
+              <option value="custom">Custom AQI Only</option>
+            </select>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="aqi-input">Current AQI (0–500)</label>
+              <input id="aqi-input" name="aqi" type="number" min="0" max="500" value="342">
+            </div>
+            <div class="form-group">
+              <label for="household-size-input">Household Size</label>
+              <input id="household-size-input" name="householdSize" type="number" min="1" max="20" value="4">
+            </div>
+          </div>
+
+          <fieldset class="form-group fieldset-clean">
+            <legend>Vulnerable Members / Sensitivities</legend>
+            <div class="chip-group">
+              <label class="chip-check"><input type="checkbox" name="sensitivities" value="children" checked> Children</label>
+              <label class="chip-check"><input type="checkbox" name="sensitivities" value="seniors"> Seniors</label>
+              <label class="chip-check"><input type="checkbox" name="sensitivities" value="asthma"> Asthma / COPD</label>
+              <label class="chip-check"><input type="checkbox" name="sensitivities" value="pregnant"> Pregnant</label>
+            </div>
+          </fieldset>
+
+          <div class="form-group">
+            <label for="commute-select">Primary Commute</label>
+            <select id="commute-select" name="commute">
+              <option value="car_solo">Solo Car / Motorcycle</option>
+              <option value="public_transit">Metro / Bus / Rail</option>
+              <option value="walk_bike">Walking / Cycling</option>
+              <option value="remote_wfh">Work / Study from Home</option>
+            </select>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="home-type-select">Home Type</label>
+              <select id="home-type-select" name="homeType">
+                <option value="standard_apartment">Standard Apartment / House</option>
+                <option value="drafty_older">Older / Drafty Home</option>
+                <option value="modern_sealed">Modern Sealed Home</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="heating-select">Cooking / Heating</label>
+              <select id="heating-select" name="heatingCooking">
+                <option value="gas_stove">Gas Stove / Heater</option>
+                <option value="electric_induction">Electric / Induction</option>
+                <option value="wood_biomass">Wood / Biomass / Coal</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="budget-select">Intervention Budget</label>
+            <select id="budget-select" name="budget">
+              <option value="low_cost">Low-Cost DIY (e.g., Box-Fan Filter)</option>
+              <option value="zero_cost">Zero-Cost Habits Only</option>
+              <option value="flexible">Flexible (HEPA + Induction)</option>
+            </select>
+          </div>
+
+          <details class="optional-details">
+            <summary>Additional Household &amp; Lifestyle Details (Optional)</summary>
+            <div class="optional-details-body">
+              <div class="form-group">
+                <label for="outdoor-minutes-input">Daily Commute / Outdoor Time (minutes)</label>
+                <input id="outdoor-minutes-input" name="outdoorMinutes" type="number" min="0" max="720" value="45">
+              </div>
+              <div class="form-group">
+                <label for="lifestyle-notes-input">Lifestyle &amp; Home Notes (Optional)</label>
+                <textarea id="lifestyle-notes-input" name="lifestyleNotes" rows="2" maxlength="240" placeholder="e.g., 2 kids walk to school bus, ground-floor flat near main road, pets"></textarea>
+              </div>
+            </div>
+          </details>
+        </form>
+      </section>
+
+      <section class="card" aria-labelledby="simulator-heading">
+        <h2 id="simulator-heading" class="card-title">2. Choice Impact Simulator</h2>
+        <p class="card-desc">Toggle actions on or off to see the direct effect on your family's daily exposure and community emissions.</p>
+        <div id="interventions-list" class="interventions-list" role="group" aria-label="Toggleable clean air actions"></div>
+      </section>
+    </aside>
+
+    <!-- Right Column: Quantified Impact Dashboard + Tailored Action Plan + GenAI Assistant -->
+    <div class="main-column">
+      <!-- Quantified Direct Impact Banner -->
+      <section class="card impact-card" aria-labelledby="impact-heading" aria-live="polite">
+        <div class="impact-header">
+          <div>
+            <h2 id="impact-heading" class="card-title">Direct Impact of Your Choices</h2>
+            <p id="location-notes" class="card-desc"></p>
+          </div>
+          <span id="who-ratio-pill" class="pill pill-warn">Loading...</span>
+        </div>
+
+        <div class="metrics-grid">
+          <div class="metric-box">
+            <span class="metric-label">Daily PM2.5 Exposure</span>
+            <strong id="metric-exposure" class="metric-value">-- µg/m³</strong>
+            <span id="metric-exposure-sub" class="metric-sub">Baseline: -- µg/m³</span>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">Exposure Reduction</span>
+            <strong id="metric-reduction" class="metric-value text-emerald">--%</strong>
+            <span id="metric-cig-sub" class="metric-sub">Cigarette eq: -- → --/day</span>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">Weekly PM2.5 Avoided</span>
+            <strong id="metric-pm25-avoided" class="metric-value">-- g</strong>
+            <span class="metric-sub">Primary particulate matter</span>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">Weekly CO₂e Avoided</span>
+            <strong id="metric-co2-avoided" class="metric-value">-- kg</strong>
+            <span class="metric-sub">Community climate benefit</span>
+          </div>
+        </div>
+
+        <ul id="direct-impact-list" class="impact-bullets"></ul>
+      </section>
+
+      <!-- Tailored Action Plan Tabs -->
+      <section class="card" aria-labelledby="plan-heading">
+        <div class="plan-header">
+          <h2 id="plan-heading" class="card-title">Tailored Winter-Smog Action Plan</h2>
+          <div class="tabs" role="tablist" aria-label="Action plan sections">
+            <button type="button" role="tab" id="tab-routine" aria-selected="true" aria-controls="panel-routine" class="tab-btn active">Daily Routine</button>
+            <button type="button" role="tab" id="tab-indoor" aria-selected="false" aria-controls="panel-indoor" class="tab-btn">Indoor Air Hacks</button>
+            <button type="button" role="tab" id="tab-alternatives" aria-selected="false" aria-controls="panel-alternatives" class="tab-btn">Sustainable Swaps</button>
+          </div>
+        </div>
+
+        <div id="panel-routine" role="tabpanel" aria-labelledby="tab-routine" class="tab-panel"></div>
+        <div id="panel-indoor" role="tabpanel" aria-labelledby="tab-indoor" class="tab-panel" hidden></div>
+        <div id="panel-alternatives" role="tabpanel" aria-labelledby="tab-alternatives" class="tab-panel" hidden></div>
+      </section>
+
+      <!-- GenAI Conversational Assistant -->
+      <section class="card chat-card" aria-labelledby="chat-heading">
+        <div class="chat-header">
+          <div>
+            <h2 id="chat-heading" class="card-title">ClearBreath GenAI Assistant</h2>
+            <p class="card-desc">Ask any follow-up about your city, family, school runs, DIY purifiers, or community initiatives.</p>
+          </div>
+          <span id="engine-badge" class="pill pill-neutral">Context-Aware AI</span>
+        </div>
+
+        <div id="chat-messages" class="chat-messages" role="log" aria-live="polite" aria-label="Conversation with ClearBreath assistant"></div>
+
+        <div id="quick-prompts" class="quick-prompts" aria-label="Suggested questions"></div>
+
+        <form id="chat-form" class="chat-form">
+          <label for="chat-input" class="sr-only">Ask ClearBreath a question</label>
+          <input id="chat-input" type="text" maxlength="1000" placeholder="Ask about your routine, DIY Corsi-Rosenthal box, school carpools, or AQI 300+ protocol..." required>
+          <button type="submit" id="chat-submit-btn" class="btn btn-primary">Send</button>
+        </form>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer" role="contentinfo">
+    <div class="container">
+      <p>ClearBreath · Built for families and communities navigating winter smog. Health equivalents are educational estimates based on EPA AQI &amp; WHO 24-hour PM2.5 guidelines (15 µg/m³).</p>
+    </div>
+  </footer>
+
+  <script type="module" src="/js/app.js?v=5"></script>
+</body>
+</html>
