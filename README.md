@@ -40,11 +40,14 @@ ClearBreath has **zero external npm dependencies** and binds to `0.0.0.0:$PORT` 
 ## Architecture
 
 - `server.js` — Application entry point.
-- `src/config/env.js` — Environment configuration and `.env` loader.
+- `src/config/env.js` — Validated, immutable environment configuration and `.env` loader.
 - `src/data/airQualityData.js` — City winter-inversion profiles, EPA AQI bands, PM2.5 estimators, and intervention catalog.
-- `src/engine/impactCalculator.js` — Quantifies personal PM2.5 exposure reduction (`µg/m³`), cigarette-equivalent burden, WHO guideline ratio, and weekly PM2.5 / CO₂e avoided.
-- `src/engine/planGenerator.js` — Produces location- and lifestyle-tailored routines, indoor air hacks, and sustainable alternatives.
-- `src/engine/assistantEngine.js` — Intent-aware GenAI router (live Gemini API + context-aware local engine with multi-turn history & inline profile extraction, preventing static conversational loops).
-- `src/server/` — Zero-dependency HTTP server with CSP/security headers, rate limiting, path traversal protection, and strict input validation.
-- `src/public/` — Accessible (WCAG 2.1 AA), responsive frontend with XSS-safe DOM rendering (`createElement`/`textContent` only).
-- `tests/` — Unit, security, anti-loop AI, and HTTP integration tests using `node --test`.
+- `src/engine/` — Single-responsibility domain modules:
+  - `profileNormalizer.js` — Profile resolution and recommended action selection.
+  - `impactCalculator.js` — Quantifies personal PM2.5 exposure reduction, cigarette-equivalent burden, WHO guideline ratio, and weekly PM2.5 / CO₂e avoided.
+  - `routineBuilder.js` & `hacksAndSwapsBuilder.js` — AQI-tiered daily routines, indoor air hacks, and sustainable alternatives.
+  - `planGenerator.js` — Bounded LRU-memoized plan orchestrator.
+  - `llmProviders.js`, `localAssistant.js`, & `assistantEngine.js` — Live Groq (`openai/gpt-oss-20b`) and Gemini providers with timeout guards and intent-aware local reasoning fallback.
+- `src/server/` — Zero-dependency HTTP server (`httpServer.js`, `router.js`, `rateLimiter.js`, `staticAssets.js`, `validators.js`) with OWASP security headers, O(1) rate limiting, SHA-256 `ETag` + `gzip` static caching, path traversal protection, and strict validation.
+- `src/public/` — WCAG 2.1 AA accessible, responsive frontend with safe DOM rendering (`markdownParser.js`, `markdownRenderer.js`, `uiRenderer.js`, `apiClient.js`, `app.js`).
+- `tests/` — 24 unit, security, anti-loop AI, Markdown parser, and HTTP integration tests using `node --test` (~97.6% line coverage).

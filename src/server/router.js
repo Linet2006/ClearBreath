@@ -10,7 +10,7 @@ const LOCATIONS_RESPONSE_BUF = Buffer.from(
 );
 
 /**
- * Sends a JSON response with proper headers.
+ * Sends a JSON response with explicit content-type and cache-control headers.
  * @param {import('node:http').ServerResponse} res
  * @param {number} statusCode
  * @param {unknown} payload
@@ -34,18 +34,22 @@ export function readJsonBody(req, maxBytes) {
   return new Promise((resolve, reject) => {
     let totalBytes = 0;
     const chunks = [];
+    let aborted = false;
 
     req.on('data', (chunk) => {
+      if (aborted) return;
       totalBytes += chunk.length;
       if (totalBytes > maxBytes) {
+        aborted = true;
+        req.pause();
         reject(Object.assign(new Error('Request payload too large.'), { statusCode: 413 }));
-        req.destroy();
         return;
       }
       chunks.push(chunk);
     });
 
     req.on('end', () => {
+      if (aborted) return;
       if (chunks.length === 0) {
         resolve({});
         return;
@@ -58,7 +62,9 @@ export function readJsonBody(req, maxBytes) {
     });
 
     req.on('error', () => {
-      reject(Object.assign(new Error('Failed to read request body.'), { statusCode: 400 }));
+      if (!aborted) {
+        reject(Object.assign(new Error('Failed to read request body.'), { statusCode: 400 }));
+      }
     });
   });
 }
@@ -118,13 +124,7 @@ export async function handleApiRoute(req, res, pathname, config) {
       return true;
     }
 
-    const rawHeaderKey = req.headers['x-gemini-api-key'];
-    const apiKeyOverride = typeof rawHeaderKey === 'string' ? rawHeaderKey.trim().slice(0, 128) : '';
-
-    const result = await generateAssistantReply({
-      ...chatRes.value,
-      apiKeyOverride
-    });
+    const result = await generateAssistantReply(chatRes.value);
     sendJson(res, 200, result);
     return true;
   }

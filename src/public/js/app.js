@@ -201,8 +201,8 @@ async function init() {
     for (const loc of data.locations || []) {
       state.locationsById.set(loc.id, loc);
     }
-  } catch {
-    // Non-fatal: static select options remain available
+  } catch (err) {
+    console.warn('Using built-in location options:', err.message);
   }
 
   el.locationSelect.addEventListener('change', () => {

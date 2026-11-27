@@ -4,6 +4,22 @@
 
 const REQUEST_TIMEOUT_MS = 12000;
 
+async function parseJsonSafe(response) {
+  const contentType = response.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    return {};
+  }
+  const raw = await response.text();
+  if (!raw) {
+    return {};
+  }
+  try {
+    return JSON.parse(raw);
+  } catch (err) {
+    throw new Error(`Invalid JSON response (${err.message})`);
+  }
+}
+
 /**
  * Executes a JSON fetch with automatic timeout and optional external AbortSignal.
  * @param {string} url - Endpoint URL.
@@ -34,7 +50,7 @@ async function requestJson(url, options = {}) {
       }
     });
 
-    const data = await response.json().catch(() => ({}));
+    const data = await parseJsonSafe(response);
     if (!response.ok) {
       throw new Error(data.error || `Request failed (${response.status})`);
     }

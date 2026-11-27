@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="ClearBreath: GenAI-powered assistant helping families and communities navigate severe winter smog with tailored low-emission routines, indoor air quality hacks, and quantified impact.">
   <title>ClearBreath — Winter Smog &amp; Clean Air Assistant</title>
-  <link rel="stylesheet" href="/styles/main.css?v=6">
+  <link rel="stylesheet" href="/styles/main.css?v=7">
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -28,7 +28,7 @@
 
   <main id="main-content" class="container layout-grid">
     <!-- Left Column: Location & Lifestyle Profile + Interactive Impact Simulator -->
-    <aside class="sidebar" aria-label="Household Profile and Impact Controls">
+    <div class="sidebar">
       <section class="card" aria-labelledby="profile-heading">
         <h2 id="profile-heading" class="card-title">1. Location &amp; Household Profile</h2>
         <p class="card-desc">Tailor routines, indoor hacks, and impact calculations to your exact context.</p>
@@ -133,7 +133,7 @@
         <p class="card-desc">Toggle actions on or off to see the direct effect on your family's daily exposure and community emissions.</p>
         <div id="interventions-list" class="interventions-list" role="group" aria-label="Toggleable clean air actions"></div>
       </section>
-    </aside>
+    </div>
 
     <!-- Right Column: Quantified Impact Dashboard + Tailored Action Plan + GenAI Assistant -->
     <div class="main-column">
@@ -199,7 +199,7 @@
           <span id="engine-badge" class="pill pill-neutral" role="status">Context-Aware AI</span>
         </div>
 
-        <div id="chat-messages" class="chat-messages" role="log" aria-live="polite" aria-label="Conversation with ClearBreath assistant"></div>
+        <div id="chat-messages" class="chat-messages" role="log" aria-live="polite" aria-atomic="false" tabindex="0" aria-label="Conversation with ClearBreath assistant"></div>
 
         <div id="quick-prompts" class="quick-prompts" aria-label="Suggested questions"></div>
 
@@ -218,6 +218,6 @@
     </div>
   </footer>
 
-  <script type="module" src="/js/app.js?v=6"></script>
+  <script type="module" src="/js/app.js?v=7"></script>
 </body>
 </html>
