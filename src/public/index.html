@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="ClearBreath: GenAI-powered assistant helping families and communities navigate severe winter smog with tailored low-emission routines, indoor air quality hacks, and quantified impact.">
   <title>ClearBreath — Winter Smog &amp; Clean Air Assistant</title>
-  <link rel="stylesheet" href="/styles/main.css?v=4">
+  <link rel="stylesheet" href="/styles/main.css?v=6">
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -33,7 +33,7 @@
         <h2 id="profile-heading" class="card-title">1. Location &amp; Household Profile</h2>
         <p class="card-desc">Tailor routines, indoor hacks, and impact calculations to your exact context.</p>
 
-        <form id="profile-form" class="profile-form">
+        <form id="profile-form" class="profile-form" aria-label="Location and household profile">
           <div class="form-group">
             <label for="custom-city-input">Your City / Neighborhood / Address</label>
             <input id="custom-city-input" name="customCityName" type="text" maxlength="100" placeholder="Enter your city or address (e.g., Kanpur, Indiranagar, Brooklyn)">
@@ -144,7 +144,7 @@
             <h2 id="impact-heading" class="card-title">Direct Impact of Your Choices</h2>
             <p id="location-notes" class="card-desc"></p>
           </div>
-          <span id="who-ratio-pill" class="pill pill-warn">Loading...</span>
+          <span id="who-ratio-pill" class="pill pill-warn" role="status">Loading...</span>
         </div>
 
         <div class="metrics-grid">
@@ -178,9 +178,9 @@
         <div class="plan-header">
           <h2 id="plan-heading" class="card-title">Tailored Winter-Smog Action Plan</h2>
           <div class="tabs" role="tablist" aria-label="Action plan sections">
-            <button type="button" role="tab" id="tab-routine" aria-selected="true" aria-controls="panel-routine" class="tab-btn active">Daily Routine</button>
-            <button type="button" role="tab" id="tab-indoor" aria-selected="false" aria-controls="panel-indoor" class="tab-btn">Indoor Air Hacks</button>
-            <button type="button" role="tab" id="tab-alternatives" aria-selected="false" aria-controls="panel-alternatives" class="tab-btn">Sustainable Swaps</button>
+            <button type="button" role="tab" id="tab-routine" aria-selected="true" aria-controls="panel-routine" tabindex="0" class="tab-btn active">Daily Routine</button>
+            <button type="button" role="tab" id="tab-indoor" aria-selected="false" aria-controls="panel-indoor" tabindex="-1" class="tab-btn">Indoor Air Hacks</button>
+            <button type="button" role="tab" id="tab-alternatives" aria-selected="false" aria-controls="panel-alternatives" tabindex="-1" class="tab-btn">Sustainable Swaps</button>
           </div>
         </div>
 
@@ -196,14 +196,14 @@
             <h2 id="chat-heading" class="card-title">ClearBreath GenAI Assistant</h2>
             <p class="card-desc">Ask any follow-up about your city, family, school runs, DIY purifiers, or community initiatives.</p>
           </div>
-          <span id="engine-badge" class="pill pill-neutral">Context-Aware AI</span>
+          <span id="engine-badge" class="pill pill-neutral" role="status">Context-Aware AI</span>
         </div>
 
         <div id="chat-messages" class="chat-messages" role="log" aria-live="polite" aria-label="Conversation with ClearBreath assistant"></div>
 
         <div id="quick-prompts" class="quick-prompts" aria-label="Suggested questions"></div>
 
-        <form id="chat-form" class="chat-form">
+        <form id="chat-form" class="chat-form" aria-label="Ask ClearBreath assistant">
           <label for="chat-input" class="sr-only">Ask ClearBreath a question</label>
           <input id="chat-input" type="text" maxlength="1000" placeholder="Ask about your routine, DIY Corsi-Rosenthal box, school carpools, or AQI 300+ protocol..." required>
           <button type="submit" id="chat-submit-btn" class="btn btn-primary">Send</button>
@@ -218,6 +218,6 @@
     </div>
   </footer>
 
-  <script type="module" src="/js/app.js?v=5"></script>
+  <script type="module" src="/js/app.js?v=6"></script>
 </body>
 </html>

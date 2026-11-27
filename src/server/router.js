@@ -3,8 +3,17 @@ import { generateAssistantReply } from '../engine/assistantEngine.js';
 import { generateTailoredPlan } from '../engine/planGenerator.js';
 import { validateChatPayload, validateInterventionIds, validateProfileInput } from './validators.js';
 
+// Pre-serialize immutable locations payload once for zero-allocation GET /api/locations responses.
+const LOCATIONS_RESPONSE_BUF = Buffer.from(
+  JSON.stringify({ locations: Object.values(LOCATION_PROFILES) }),
+  'utf8'
+);
+
 /**
  * Sends a JSON response with proper headers.
+ * @param {import('node:http').ServerResponse} res
+ * @param {number} statusCode
+ * @param {unknown} payload
  */
 export function sendJson(res, statusCode, payload) {
   const body = JSON.stringify(payload);
@@ -16,7 +25,10 @@ export function sendJson(res, statusCode, payload) {
 }
 
 /**
- * Reads and parses a JSON request body with strict size limits.
+ * Reads and parses a JSON request body with strict byte limits.
+ * @param {import('node:http').IncomingMessage} req
+ * @param {number} maxBytes
+ * @returns {Promise<object>} Parsed JSON object.
  */
 export function readJsonBody(req, maxBytes) {
   return new Promise((resolve, reject) => {
@@ -39,8 +51,7 @@ export function readJsonBody(req, maxBytes) {
         return;
       }
       try {
-        const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        resolve(parsed);
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
       } catch {
         reject(Object.assign(new Error('Invalid JSON payload.'), { statusCode: 400 }));
       }
@@ -54,6 +65,11 @@ export function readJsonBody(req, maxBytes) {
 
 /**
  * Handles all /api/* routes.
+ * @param {import('node:http').IncomingMessage} req
+ * @param {import('node:http').ServerResponse} res
+ * @param {string} pathname
+ * @param {object} config
+ * @returns {Promise<boolean>} True if a route matched.
  */
 export async function handleApiRoute(req, res, pathname, config) {
   if (req.method === 'GET' && pathname === '/api/health') {
@@ -68,9 +84,12 @@ export async function handleApiRoute(req, res, pathname, config) {
   }
 
   if (req.method === 'GET' && pathname === '/api/locations') {
-    sendJson(res, 200, {
-      locations: Object.values(LOCATION_PROFILES)
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'public, max-age=3600',
+      'Content-Length': String(LOCATIONS_RESPONSE_BUF.length)
     });
+    res.end(LOCATIONS_RESPONSE_BUF);
     return true;
   }
 
@@ -87,8 +106,7 @@ export async function handleApiRoute(req, res, pathname, config) {
       return true;
     }
 
-    const plan = generateTailoredPlan(profileRes.value, interventionsRes.value);
-    sendJson(res, 200, plan);
+    sendJson(res, 200, generateTailoredPlan(profileRes.value, interventionsRes.value));
     return true;
   }
 

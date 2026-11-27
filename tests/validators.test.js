@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   sanitizeText,
   validateChatPayload,
+  validateIntRange,
   validateInterventionIds,
   validateProfileInput
 } from '../src/server/validators.js';
@@ -38,4 +39,19 @@ test('validateInterventionIds filters out unknown IDs', () => {
 test('validateChatPayload requires non-empty message', () => {
   assert.equal(validateChatPayload({ message: '   ' }).ok, false);
   assert.equal(validateChatPayload({ message: 'Valid question', profile: { locationId: 'london' } }).ok, true);
+});
+
+test('validateIntRange validates bounds, rounds decimals, and applies fallback', () => {
+  assert.deepEqual(
+    validateIntRange(undefined, { min: 1, max: 10, fallback: 4, label: 'Count' }),
+    { ok: true, value: 4 }
+  );
+  assert.deepEqual(
+    validateIntRange(5.6, { min: 1, max: 10, fallback: 4, label: 'Count' }),
+    { ok: true, value: 6 }
+  );
+  assert.equal(
+    validateIntRange(99, { min: 1, max: 10, fallback: 4, label: 'Count' }).ok,
+    false
+  );
 });

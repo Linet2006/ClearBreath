@@ -2,63 +2,76 @@ import { INTERVENTION_CATALOG, estimatePm25FromAqi } from '../data/airQualityDat
 
 const WHO_24H_PM25_GUIDELINE = 15; // µg/m³ (WHO 2021 24-hour guideline)
 const CIGARETTE_PM25_EQUIVALENT = 22; // ~22 µg/m³ daily PM2.5 ≈ 1 cigarette/day (Berkeley Earth)
+const MAX_REDUCTION_PCT = 82;
+const MIN_INDOOR_PM25 = 6;
 
 const INTERVENTION_MAP = new Map(INTERVENTION_CATALOG.map((item) => [item.id, item]));
+
+const INFILTRATION_FACTORS = Object.freeze({
+  drafty_older: 0.82,
+  standard_apartment: 0.68,
+  modern_sealed: 0.54
+});
+
+const INDOOR_SOURCE_PENALTIES = Object.freeze({
+  wood_biomass: 48,
+  gas_stove: 16,
+  electric_induction: 0
+});
+
+const COMMUTE_EXPOSURE_RATES = Object.freeze({
+  car_solo: 0.14,
+  walk_bike: 0.22,
+  public_transit: 0.11,
+  remote_wfh: 0
+});
 
 /**
  * Computes baseline and mitigated daily PM2.5 exposure and weekly emission savings
  * for a given user profile and active set of interventions.
  *
  * @param {object} profile - Normalized user profile.
- * @param {string[]} activeInterventionIds - IDs of enabled interventions.
+ * @param {string[]} [activeInterventionIds=[]] - IDs of enabled interventions.
  * @returns {object} Quantified impact breakdown and plain-language explanations.
  */
 export function calculateImpact(profile, activeInterventionIds = []) {
   const outdoorPm25 = profile.pm25 || estimatePm25FromAqi(profile.aqi);
-
-  // Indoor infiltration baseline depends on home type and cooking/heating fuel
-  let infiltrationFactor = 0.68;
-  if (profile.homeType === 'drafty_older') infiltrationFactor = 0.82;
-  if (profile.homeType === 'modern_sealed') infiltrationFactor = 0.54;
-
-  let indoorSourcePenalty = 0;
-  if (profile.heatingCooking === 'wood_biomass') indoorSourcePenalty = 48;
-  else if (profile.heatingCooking === 'gas_stove') indoorSourcePenalty = 16;
-
+  const infiltrationFactor = INFILTRATION_FACTORS[profile.homeType] ?? 0.68;
+  const indoorSourcePenalty = INDOOR_SOURCE_PENALTIES[profile.heatingCooking] ?? 0;
   const durationFactor = Math.max(0.25, Math.min(2.5, (profile.outdoorMinutes ?? 45) / 45));
-  let commuteExposurePenalty = 0;
-  if (profile.commute === 'car_solo') commuteExposurePenalty = outdoorPm25 * 0.14 * durationFactor;
-  else if (profile.commute === 'walk_bike') commuteExposurePenalty = outdoorPm25 * 0.22 * durationFactor;
-  else if (profile.commute === 'public_transit') commuteExposurePenalty = outdoorPm25 * 0.11 * durationFactor;
+  const commuteRate = COMMUTE_EXPOSURE_RATES[profile.commute] ?? 0;
+  const commuteExposurePenalty = outdoorPm25 * commuteRate * durationFactor;
 
   const baselineExposurePm25 = Math.round(
     outdoorPm25 * infiltrationFactor + indoorSourcePenalty + commuteExposurePenalty
   );
 
-  // Multiplicative diminishing-returns model so combined reductions never exceed realistic bounds (max 82%)
+  // Multiplicative diminishing-returns model capped at MAX_REDUCTION_PCT
   let remainingFraction = 1.0;
-  let weeklyPm25AvoidedGrams = 0;
-  let weeklyCo2eAvoidedKg = 0;
-  const appliedInterventions = [];
+  let weeklyPm25Raw = 0;
+  let weeklyCo2eRaw = 0;
+  let appliedCount = 0;
 
-  const uniqueIds = [...new Set(activeInterventionIds)];
-  for (const id of uniqueIds) {
+  const seenIds = new Set();
+  for (const id of activeInterventionIds) {
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
     const item = INTERVENTION_MAP.get(id);
     if (!item) continue;
     remainingFraction *= 1 - item.exposureReductionPct / 100;
-    weeklyPm25AvoidedGrams += item.weeklyPm25AvoidedGrams;
-    weeklyCo2eAvoidedKg += item.weeklyCo2eAvoidedKg;
-    appliedInterventions.push(item);
+    weeklyPm25Raw += item.weeklyPm25AvoidedGrams;
+    weeklyCo2eRaw += item.weeklyCo2eAvoidedKg;
+    appliedCount += 1;
   }
 
   // Scale household emission savings gently by household size (1-6+)
   const householdMultiplier = Math.max(1, Math.min(4, 1 + (profile.householdSize - 1) * 0.35));
-  weeklyPm25AvoidedGrams = Number((weeklyPm25AvoidedGrams * householdMultiplier).toFixed(1));
-  weeklyCo2eAvoidedKg = Number((weeklyCo2eAvoidedKg * householdMultiplier).toFixed(1));
+  const weeklyPm25AvoidedGrams = Number((weeklyPm25Raw * householdMultiplier).toFixed(1));
+  const weeklyCo2eAvoidedKg = Number((weeklyCo2eRaw * householdMultiplier).toFixed(1));
 
-  const totalReductionPct = Math.min(82, Math.round((1 - remainingFraction) * 100));
+  const totalReductionPct = Math.min(MAX_REDUCTION_PCT, Math.round((1 - remainingFraction) * 100));
   const mitigatedExposurePm25 = Math.max(
-    6,
+    MIN_INDOOR_PM25,
     Math.round(baselineExposurePm25 * (1 - totalReductionPct / 100))
   );
   const pm25ReducedUg = Math.max(0, baselineExposurePm25 - mitigatedExposurePm25);
@@ -78,7 +91,7 @@ export function calculateImpact(profile, activeInterventionIds = []) {
     baselineCigaretteEq,
     mitigatedCigaretteEq,
     whoRatioAfter,
-    appliedCount: appliedInterventions.length,
+    appliedCount,
     directImpactSummary: buildDirectImpactSummary({
       profile,
       baselineExposurePm25,

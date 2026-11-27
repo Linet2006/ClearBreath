@@ -6,22 +6,44 @@ const VALID_HEATING = new Set(['gas_stove', 'electric_induction', 'wood_biomass'
 const VALID_BUDGETS = new Set(['zero_cost', 'low_cost', 'flexible']);
 const VALID_SENSITIVITIES = new Set(['children', 'seniors', 'asthma', 'pregnant', 'general_adult']);
 const VALID_INTERVENTION_IDS = new Set(INTERVENTION_CATALOG.map((item) => item.id));
+const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]/g;
 
 /**
  * Sanitizes a short plain-text string by stripping control characters and clamping length.
- * @param {unknown} value
- * @param {number} maxLen
- * @returns {string}
+ * @param {unknown} value - Raw user input.
+ * @param {number} [maxLen=400] - Maximum permitted character length.
+ * @returns {string} Sanitized text.
  */
 export function sanitizeText(value, maxLen = 400) {
   if (typeof value !== 'string') return '';
-  return value.replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, maxLen);
+  return value.replace(CONTROL_CHARS_RE, ' ').trim().slice(0, maxLen);
+}
+
+/**
+ * Validates and rounds an optional bounded integer input.
+ * @param {unknown} raw - Raw input value.
+ * @param {object} opts - Validation bounds and fallback.
+ * @param {number} opts.min - Minimum allowed integer.
+ * @param {number} opts.max - Maximum allowed integer.
+ * @param {number|undefined} opts.fallback - Default value when input is omitted.
+ * @param {string} opts.label - Human-readable field label for error reporting.
+ * @returns {{ ok: boolean, value?: number|undefined, error?: string }} Validation result.
+ */
+export function validateIntRange(raw, { min, max, fallback, label }) {
+  if (raw === undefined || raw === null || raw === '') {
+    return { ok: true, value: fallback };
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < min || parsed > max) {
+    return { ok: false, error: `${label} must be between ${min} and ${max}.` };
+  }
+  return { ok: true, value: Math.round(parsed) };
 }
 
 /**
  * Validates and normalizes an incoming profile payload.
- * @param {unknown} raw
- * @returns {{ ok: boolean, value?: object, error?: string }}
+ * @param {unknown} raw - Raw profile payload.
+ * @returns {{ ok: boolean, value?: object, error?: string }} Validation result.
  */
 export function validateProfileInput(raw) {
   if (raw !== undefined && (typeof raw !== 'object' || raw === null || Array.isArray(raw))) {
@@ -33,45 +55,42 @@ export function validateProfileInput(raw) {
     ? input.locationId
     : 'delhi-ncr';
 
-  let aqi;
-  if (input.aqi !== undefined && input.aqi !== null && input.aqi !== '') {
-    const parsed = Number(input.aqi);
-    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 500) {
-      return { ok: false, error: 'AQI must be a number between 0 and 500.' };
-    }
-    aqi = Math.round(parsed);
-  }
+  const aqiCheck = validateIntRange(input.aqi, {
+    min: 0,
+    max: 500,
+    fallback: undefined,
+    label: 'AQI'
+  });
+  if (!aqiCheck.ok) return aqiCheck;
 
-  let householdSize = 4;
-  if (input.householdSize !== undefined) {
-    const parsedSize = Number(input.householdSize);
-    if (!Number.isFinite(parsedSize) || parsedSize < 1 || parsedSize > 20) {
-      return { ok: false, error: 'Household size must be between 1 and 20.' };
-    }
-    householdSize = Math.round(parsedSize);
-  }
+  const householdCheck = validateIntRange(input.householdSize, {
+    min: 1,
+    max: 20,
+    fallback: 4,
+    label: 'Household size'
+  });
+  if (!householdCheck.ok) return householdCheck;
+
+  const outdoorCheck = validateIntRange(input.outdoorMinutes, {
+    min: 0,
+    max: 720,
+    fallback: 45,
+    label: 'Daily outdoor/commute minutes'
+  });
+  if (!outdoorCheck.ok) return outdoorCheck;
 
   const sensitivities = Array.isArray(input.sensitivities)
     ? input.sensitivities.filter((item) => typeof item === 'string' && VALID_SENSITIVITIES.has(item))
     : ['children'];
-
-  let outdoorMinutes = 45;
-  if (input.outdoorMinutes !== undefined && input.outdoorMinutes !== null && input.outdoorMinutes !== '') {
-    const parsedMinutes = Number(input.outdoorMinutes);
-    if (!Number.isFinite(parsedMinutes) || parsedMinutes < 0 || parsedMinutes > 720) {
-      return { ok: false, error: 'Daily outdoor/commute minutes must be between 0 and 720.' };
-    }
-    outdoorMinutes = Math.round(parsedMinutes);
-  }
 
   return {
     ok: true,
     value: {
       locationId,
       customCityName: sanitizeText(input.customCityName, 100),
-      aqi,
-      householdSize,
-      outdoorMinutes,
+      aqi: aqiCheck.value,
+      householdSize: householdCheck.value,
+      outdoorMinutes: outdoorCheck.value,
       lifestyleNotes: sanitizeText(input.lifestyleNotes, 240),
       sensitivities: sensitivities.length > 0 ? [...new Set(sensitivities)] : ['general_adult'],
       commute: VALID_COMMUTES.has(input.commute) ? input.commute : 'car_solo',
@@ -84,8 +103,8 @@ export function validateProfileInput(raw) {
 
 /**
  * Validates an optional array of intervention IDs.
- * @param {unknown} rawIds
- * @returns {{ ok: boolean, value?: string[]|null, error?: string }}
+ * @param {unknown} rawIds - Raw intervention ID list.
+ * @returns {{ ok: boolean, value?: string[]|null, error?: string }} Validation result.
  */
 export function validateInterventionIds(rawIds) {
   if (rawIds === undefined || rawIds === null) {
@@ -100,8 +119,8 @@ export function validateInterventionIds(rawIds) {
 
 /**
  * Validates a chat request payload.
- * @param {unknown} body
- * @returns {{ ok: boolean, value?: object, error?: string }}
+ * @param {unknown} body - Parsed JSON body.
+ * @returns {{ ok: boolean, value?: object, error?: string }} Validation result.
  */
 export function validateChatPayload(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
@@ -114,14 +133,10 @@ export function validateChatPayload(body) {
   }
 
   const profileResult = validateProfileInput(body.profile);
-  if (!profileResult.ok) {
-    return profileResult;
-  }
+  if (!profileResult.ok) return profileResult;
 
   const interventionsResult = validateInterventionIds(body.activeInterventions);
-  if (!interventionsResult.ok) {
-    return interventionsResult;
-  }
+  if (!interventionsResult.ok) return interventionsResult;
 
   const history = Array.isArray(body.history)
     ? body.history

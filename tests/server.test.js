@@ -67,14 +67,42 @@ test('POST /api/plan and POST /api/chat return tailored responses and reject bad
   });
 });
 
-test('Static serving delivers index.html and blocks path traversal', async () => {
+test('Static serving delivers index.html, supports ETag 304, and blocks path traversal', async () => {
   await withServer(async (baseUrl) => {
     const indexRes = await fetch(`${baseUrl}/`);
     assert.equal(indexRes.status, 200);
+    const etag = indexRes.headers.get('etag');
+    assert.ok(etag);
     const html = await indexRes.text();
     assert.ok(html.includes('ClearBreath'));
+
+    const cachedRes = await fetch(`${baseUrl}/`, {
+      headers: { 'If-None-Match': etag }
+    });
+    assert.equal(cachedRes.status, 304);
 
     const traversalRes = await fetch(`${baseUrl}/../../package.json`);
     assert.ok(traversalRes.status === 403 || traversalRes.status === 404);
   });
+});
+
+test('API rate limiter returns 429 when request limit is exceeded', async () => {
+  const server = createAppServer({
+    ...config,
+    groqApiKey: '',
+    geminiApiKey: '',
+    rateLimitWindowMs: 60000,
+    rateLimitMaxRequests: 2
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    assert.equal((await fetch(`${baseUrl}/api/health`)).status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/health`)).status, 200);
+    const limited = await fetch(`${baseUrl}/api/health`);
+    assert.equal(limited.status, 429);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

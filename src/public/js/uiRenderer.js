@@ -1,8 +1,26 @@
 /**
- * Safe DOM rendering utilities.
- * Uses document.createElement and textContent exclusively (never raw innerHTML)
- * to guarantee zero XSS exposure.
+ * Safe, batched DOM rendering utilities.
+ * Uses document.createElement, DocumentFragment, and textContent exclusively
+ * (never raw innerHTML) to guarantee zero XSS exposure and minimal reflows.
  */
+
+const LINE_BREAK_RE = /<br\s*\/?>/gi;
+const INLINE_TOKEN_RE = /(\*\*[^*]+\*\*|\*[^*]+\*|_[^_]+_|`[^`]+`)/g;
+const TABLE_SEP_CELL_RE = /^:?-{2,}:?$/;
+const HR_RE = /^[-*_]{3,}$/;
+const HEADING_RE = /^(#{1,4})\s+(.+)$/;
+const ORDERED_LIST_RE = /^\d+\.\s+/;
+
+const DOM_CACHE = new Map();
+
+function getEl(id) {
+  let el = DOM_CACHE.get(id);
+  if (!el || !el.isConnected) {
+    el = document.getElementById(id);
+    if (el) DOM_CACHE.set(id, el);
+  }
+  return el;
+}
 
 function createEl(tag, className, text) {
   const el = document.createElement(tag);
@@ -12,19 +30,20 @@ function createEl(tag, className, text) {
 }
 
 /**
- * Appends inline formatted text (**bold**, *italic*, _italic_, `code`) safely using DOM nodes.
+ * Appends inline formatted text (**bold**, *italic*, _italic_, `code`, <br>) via safe DOM nodes.
  */
 function appendFormattedInline(parent, text) {
-  const segments = String(text || '').split(/<br\s*\/?>/gi);
+  const segments = String(text || '').split(LINE_BREAK_RE);
   segments.forEach((segment, idx) => {
     if (idx > 0) {
       parent.appendChild(document.createElement('br'));
     }
-    const tokenRegex = /(\*\*[^*]+\*\*|\*[^*]+\*|_[^_]+_|`[^`]+`)/g;
+
+    INLINE_TOKEN_RE.lastIndex = 0;
     let lastIndex = 0;
     let match;
 
-    while ((match = tokenRegex.exec(segment)) !== null) {
+    while ((match = INLINE_TOKEN_RE.exec(segment)) !== null) {
       if (match.index > lastIndex) {
         parent.appendChild(document.createTextNode(segment.slice(lastIndex, match.index)));
       }
@@ -60,19 +79,71 @@ function isTableSeparator(line) {
   const trimmed = line.trim();
   if (!trimmed.includes('-')) return false;
   const cells = parseTableRow(trimmed);
-  return cells.length >= 2 && cells.every((cell) => /^:?-{2,}:?$/.test(cell));
+  return cells.length >= 2 && cells.every((cell) => TABLE_SEP_CELL_RE.test(cell));
+}
+
+function findNextNonEmptyIndex(lines, startIdx) {
+  let idx = startIdx;
+  while (idx < lines.length && !lines[idx].trim()) {
+    idx += 1;
+  }
+  return idx;
+}
+
+function createTableRow(cells, cellTag) {
+  const tr = createEl('tr');
+  for (const cell of cells) {
+    const td = createEl(cellTag);
+    appendFormattedInline(td, cell);
+    tr.appendChild(td);
+  }
+  return tr;
 }
 
 /**
- * Renders structured markdown-like assistant text into safe DOM elements.
+ * Parses a Markdown table starting at headerIdx, returning { node, nextIndex } or null.
+ */
+function tryBuildMarkdownTable(lines, headerIdx) {
+  const sepIdx = findNextNonEmptyIndex(lines, headerIdx + 1);
+  if (sepIdx >= lines.length || !isTableSeparator(lines[sepIdx])) {
+    return null;
+  }
+
+  const wrap = createEl('div', 'table-wrap');
+  const table = createEl('table', 'md-table');
+  const thead = createEl('thead');
+  thead.appendChild(createTableRow(parseTableRow(lines[headerIdx].trim()), 'th'));
+  table.appendChild(thead);
+
+  const tbody = createEl('tbody');
+  let cursor = sepIdx + 1;
+  while (cursor < lines.length) {
+    const nextContentIdx = findNextNonEmptyIndex(lines, cursor);
+    if (nextContentIdx >= lines.length || !lines[nextContentIdx].trim().startsWith('|')) {
+      break;
+    }
+    tbody.appendChild(createTableRow(parseTableRow(lines[nextContentIdx].trim()), 'td'));
+    cursor = nextContentIdx + 1;
+  }
+
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+  return { node: wrap, nextIndex: cursor - 1 };
+}
+
+/**
+ * Renders structured markdown-like assistant text into safe DOM elements in one fragment.
+ * @param {HTMLElement} container - Target DOM element.
+ * @param {string} markdownText - Raw assistant markdown string.
  */
 export function renderAssistantContent(container, markdownText) {
   const lines = String(markdownText || '').split(/\r?\n/);
+  const fragment = document.createDocumentFragment();
   let currentList = null;
 
   const flushList = () => {
     if (currentList) {
-      container.appendChild(currentList);
+      fragment.appendChild(currentList);
       currentList = null;
     }
   };
@@ -84,74 +155,28 @@ export function renderAssistantContent(container, markdownText) {
       continue;
     }
 
-    // Markdown table block (skip any blank lines between header, separator, and body rows)
     if (line.startsWith('|')) {
-      let nextIdx = i + 1;
-      while (nextIdx < lines.length && !lines[nextIdx].trim()) {
-        nextIdx += 1;
-      }
-      if (nextIdx < lines.length && isTableSeparator(lines[nextIdx])) {
+      const tableResult = tryBuildMarkdownTable(lines, i);
+      if (tableResult) {
         flushList();
-        const wrap = createEl('div', 'table-wrap');
-        const table = createEl('table', 'md-table');
-        const thead = createEl('thead');
-        const headRow = createEl('tr');
-        for (const cell of parseTableRow(line)) {
-          const th = createEl('th');
-          appendFormattedInline(th, cell);
-          headRow.appendChild(th);
-        }
-        thead.appendChild(headRow);
-        table.appendChild(thead);
-
-        const tbody = createEl('tbody');
-        i = nextIdx + 1;
-        while (i < lines.length) {
-          const rowLine = lines[i].trim();
-          if (!rowLine) {
-            // Look ahead: if next non-empty line is still a table row, continue table
-            let lookAhead = i + 1;
-            while (lookAhead < lines.length && !lines[lookAhead].trim()) {
-              lookAhead += 1;
-            }
-            if (lookAhead < lines.length && lines[lookAhead].trim().startsWith('|')) {
-              i = lookAhead;
-              continue;
-            }
-            break;
-          }
-          if (!rowLine.startsWith('|')) {
-            break;
-          }
-          const tr = createEl('tr');
-          for (const cell of parseTableRow(rowLine)) {
-            const td = createEl('td');
-            appendFormattedInline(td, cell);
-            tr.appendChild(td);
-          }
-          tbody.appendChild(tr);
-          i += 1;
-        }
-        i -= 1; // Step back one so outer loop increments cleanly
-        table.appendChild(tbody);
-        wrap.appendChild(table);
-        container.appendChild(wrap);
+        fragment.appendChild(tableResult.node);
+        i = tableResult.nextIndex;
         continue;
       }
     }
 
-    if (/^[-*_]{3,}$/.test(line)) {
+    if (HR_RE.test(line)) {
       flushList();
-      container.appendChild(createEl('hr'));
+      fragment.appendChild(createEl('hr'));
       continue;
     }
 
-    const headingMatch = line.match(/^(#{1,4})\s+(.+)$/);
+    const headingMatch = line.match(HEADING_RE);
     if (headingMatch) {
       flushList();
       const h = createEl('h3');
       appendFormattedInline(h, headingMatch[2]);
-      container.appendChild(h);
+      fragment.appendChild(h);
       continue;
     }
 
@@ -166,13 +191,13 @@ export function renderAssistantContent(container, markdownText) {
       continue;
     }
 
-    if (/^\d+\.\s+/.test(line)) {
+    if (ORDERED_LIST_RE.test(line)) {
       if (!currentList || currentList.tagName !== 'OL') {
         flushList();
         currentList = createEl('ol');
       }
       const li = createEl('li');
-      appendFormattedInline(li, line.replace(/^\d+\.\s+/, ''));
+      appendFormattedInline(li, line.replace(ORDERED_LIST_RE, ''));
       currentList.appendChild(li);
       continue;
     }
@@ -180,53 +205,83 @@ export function renderAssistantContent(container, markdownText) {
     flushList();
     const p = createEl('p');
     appendFormattedInline(p, line);
-    container.appendChild(p);
+    fragment.appendChild(p);
   }
+
   flushList();
+  container.appendChild(fragment);
 }
 
+/**
+ * Updates the quantified impact banner and AQI badge.
+ * @param {object} plan - Generated plan payload.
+ */
 export function renderImpactSection(plan) {
   const { profile, impact } = plan;
 
-  const badge = document.getElementById('aqi-badge');
+  const badge = getEl('aqi-badge');
   badge.textContent = `AQI ${profile.aqi} · ${profile.aqiBand.label}`;
   badge.style.backgroundColor = profile.aqiBand.bgColor;
   badge.style.color = profile.aqiBand.color;
 
-  document.getElementById('location-notes').textContent =
+  getEl('location-notes').textContent =
     `${profile.locationName} · ${profile.dominantPollutant} · Peak Smog: ${profile.inversionWindow}`;
 
-  const whoPill = document.getElementById('who-ratio-pill');
+  const whoPill = getEl('who-ratio-pill');
   whoPill.textContent = `${impact.whoRatioAfter}x WHO 24h Guideline`;
   whoPill.className = impact.whoRatioAfter <= 2 ? 'pill pill-good' : 'pill pill-warn';
 
-  document.getElementById('metric-exposure').textContent = `${impact.mitigatedExposurePm25} µg/m³`;
-  document.getElementById('metric-exposure-sub').textContent = `Baseline: ${impact.baselineExposurePm25} µg/m³`;
-  document.getElementById('metric-reduction').textContent = `−${impact.totalReductionPct}%`;
-  document.getElementById('metric-cig-sub').textContent =
+  getEl('metric-exposure').textContent = `${impact.mitigatedExposurePm25} µg/m³`;
+  getEl('metric-exposure-sub').textContent = `Baseline: ${impact.baselineExposurePm25} µg/m³`;
+  getEl('metric-reduction').textContent = `−${impact.totalReductionPct}%`;
+  getEl('metric-cig-sub').textContent =
     `Cigarette eq: ${impact.baselineCigaretteEq} → ${impact.mitigatedCigaretteEq}/day`;
-  document.getElementById('metric-pm25-avoided').textContent = `${impact.weeklyPm25AvoidedGrams} g`;
-  document.getElementById('metric-co2-avoided').textContent = `${impact.weeklyCo2eAvoidedKg} kg`;
+  getEl('metric-pm25-avoided').textContent = `${impact.weeklyPm25AvoidedGrams} g`;
+  getEl('metric-co2-avoided').textContent = `${impact.weeklyCo2eAvoidedKg} kg`;
 
-  const bulletList = document.getElementById('direct-impact-list');
-  bulletList.replaceChildren();
+  const bulletList = getEl('direct-impact-list');
+  const fragment = document.createDocumentFragment();
   for (const statement of impact.directImpactSummary) {
-    bulletList.appendChild(createEl('li', '', statement));
+    fragment.appendChild(createEl('li', '', statement));
   }
+  bulletList.replaceChildren(fragment);
 }
 
+/**
+ * Renders or updates simulator checkboxes in place so keyboard focus is preserved on toggles.
+ * @param {Array<object>} interventions - Catalog of interventions.
+ * @param {string[]} activeIds - Currently enabled intervention IDs.
+ * @param {Function} onToggle - Callback invoked with (id, checked).
+ */
 export function renderInterventionsList(interventions, activeIds, onToggle) {
-  const container = document.getElementById('interventions-list');
-  container.replaceChildren();
+  const container = getEl('interventions-list');
   const activeSet = new Set(activeIds);
 
+  if (container.dataset.initialized === 'true') {
+    const checkboxes = container.querySelectorAll('input[type="checkbox"]');
+    for (const checkbox of checkboxes) {
+      const shouldCheck = activeSet.has(checkbox.value);
+      if (checkbox.checked !== shouldCheck) {
+        checkbox.checked = shouldCheck;
+      }
+    }
+    return;
+  }
+
+  container.addEventListener('change', (event) => {
+    const target = event.target;
+    if (target instanceof HTMLInputElement && target.type === 'checkbox') {
+      onToggle(target.value, target.checked);
+    }
+  });
+
+  const fragment = document.createDocumentFragment();
   for (const item of interventions) {
     const label = createEl('label', 'intervention-item');
     const checkbox = createEl('input');
     checkbox.type = 'checkbox';
     checkbox.checked = activeSet.has(item.id);
     checkbox.value = item.id;
-    checkbox.addEventListener('change', () => onToggle(item.id, checkbox.checked));
 
     const textWrap = createEl('div');
     textWrap.appendChild(createEl('span', 'intervention-title', item.title));
@@ -240,61 +295,91 @@ export function renderInterventionsList(interventions, activeIds, onToggle) {
 
     label.appendChild(checkbox);
     label.appendChild(textWrap);
-    container.appendChild(label);
+    fragment.appendChild(label);
   }
+
+  container.replaceChildren(fragment);
+  container.dataset.initialized = 'true';
 }
 
-export function renderPlanTabs(plan) {
-  // 1. Daily Routine
-  const routinePanel = document.getElementById('panel-routine');
-  routinePanel.replaceChildren();
-  for (const block of plan.dailyRoutine) {
-    const card = createEl('article', 'plan-block');
-    const header = createEl('div', 'plan-block-header');
-    header.appendChild(createEl('h3', '', `${block.period} (${block.timeWindow})`));
-    header.appendChild(createEl('span', 'pill pill-neutral', block.riskLevel));
-    card.appendChild(header);
+function createPlanCard({ title, badgeText, badgeClass, actions, bodyText, footerText }) {
+  const card = createEl('article', 'plan-block');
+  const header = createEl('div', 'plan-block-header');
+  header.appendChild(createEl('h3', '', title));
+  header.appendChild(createEl('span', `pill ${badgeClass}`, badgeText));
+  card.appendChild(header);
 
+  if (actions) {
     const ul = createEl('ul');
-    for (const action of block.actions) {
+    for (const action of actions) {
       ul.appendChild(createEl('li', '', action));
     }
     card.appendChild(ul);
-    card.appendChild(createEl('p', 'plan-why', `Direct Impact: ${block.whyItMatters}`));
-    routinePanel.appendChild(card);
   }
 
-  // 2. Indoor Air Hacks
-  const indoorPanel = document.getElementById('panel-indoor');
-  indoorPanel.replaceChildren();
-  for (const hack of plan.indoorHacks) {
-    const card = createEl('article', 'plan-block');
-    const header = createEl('div', 'plan-block-header');
-    header.appendChild(createEl('h3', '', hack.title));
-    header.appendChild(createEl('span', 'pill pill-good', hack.impact));
-    card.appendChild(header);
-    card.appendChild(createEl('p', '', hack.howTo));
-    card.appendChild(createEl('p', 'plan-why', `Why it matters: ${hack.reason}`));
-    indoorPanel.appendChild(card);
+  if (bodyText) {
+    card.appendChild(createEl('p', '', bodyText));
   }
 
-  // 3. Sustainable Alternatives
-  const altPanel = document.getElementById('panel-alternatives');
-  altPanel.replaceChildren();
-  for (const alt of plan.sustainableAlternatives) {
-    const card = createEl('article', 'plan-block');
-    const header = createEl('div', 'plan-block-header');
-    header.appendChild(createEl('h3', '', alt.domain));
-    header.appendChild(createEl('span', 'pill pill-neutral', `Current: ${alt.currentChoice}`));
-    card.appendChild(header);
-    card.appendChild(createEl('p', '', `Sustainable Alternative: ${alt.sustainableSwap}`));
-    card.appendChild(createEl('p', 'plan-why', `Direct Impact: ${alt.directImpact}`));
-    altPanel.appendChild(card);
-  }
+  card.appendChild(createEl('p', 'plan-why', footerText));
+  return card;
 }
 
+function replacePanelCards(panelId, cards) {
+  const panel = getEl(panelId);
+  const fragment = document.createDocumentFragment();
+  for (const card of cards) {
+    fragment.appendChild(card);
+  }
+  panel.replaceChildren(fragment);
+}
+
+/**
+ * Renders the three tailored action-plan tab panels using batched fragments.
+ * @param {object} plan - Generated plan payload.
+ */
+export function renderPlanTabs(plan) {
+  replacePanelCards(
+    'panel-routine',
+    plan.dailyRoutine.map((block) => createPlanCard({
+      title: `${block.period} (${block.timeWindow})`,
+      badgeText: block.riskLevel,
+      badgeClass: 'pill-neutral',
+      actions: block.actions,
+      footerText: `Direct Impact: ${block.whyItMatters}`
+    }))
+  );
+
+  replacePanelCards(
+    'panel-indoor',
+    plan.indoorHacks.map((hack) => createPlanCard({
+      title: hack.title,
+      badgeText: hack.impact,
+      badgeClass: 'pill-good',
+      bodyText: hack.howTo,
+      footerText: `Why it matters: ${hack.reason}`
+    }))
+  );
+
+  replacePanelCards(
+    'panel-alternatives',
+    plan.sustainableAlternatives.map((alt) => createPlanCard({
+      title: alt.domain,
+      badgeText: `Current: ${alt.currentChoice}`,
+      badgeClass: 'pill-neutral',
+      bodyText: `Sustainable Alternative: ${alt.sustainableSwap}`,
+      footerText: `Direct Impact: ${alt.directImpact}`
+    }))
+  );
+}
+
+/**
+ * Appends a user or assistant message bubble to the chat log.
+ * @param {'user'|'assistant'} role - Message sender role.
+ * @param {string} content - Message text or markdown.
+ */
 export function appendChatMessage(role, content) {
-  const container = document.getElementById('chat-messages');
+  const container = getEl('chat-messages');
   const msgEl = createEl('div', `msg ${role === 'user' ? 'msg-user' : 'msg-assistant'}`);
 
   if (role === 'user') {
@@ -307,14 +392,28 @@ export function appendChatMessage(role, content) {
   container.scrollTop = container.scrollHeight;
 }
 
+/**
+ * Renders quick-prompt buttons using delegated click handling.
+ * @param {string[]} prompts - Suggested follow-up prompts.
+ * @param {Function} onSelectPrompt - Callback invoked with selected prompt text.
+ */
 export function renderQuickPrompts(prompts, onSelectPrompt) {
-  const container = document.getElementById('quick-prompts');
-  container.replaceChildren();
+  const container = getEl('quick-prompts');
+  if (container.dataset.bound !== 'true') {
+    container.addEventListener('click', (event) => {
+      const btn = event.target.closest('button.quick-prompt-btn');
+      if (btn) {
+        onSelectPrompt(btn.textContent);
+      }
+    });
+    container.dataset.bound = 'true';
+  }
 
+  const fragment = document.createDocumentFragment();
   for (const promptText of prompts) {
     const btn = createEl('button', 'quick-prompt-btn', promptText);
     btn.type = 'button';
-    btn.addEventListener('click', () => onSelectPrompt(promptText));
-    container.appendChild(btn);
+    fragment.appendChild(btn);
   }
+  container.replaceChildren(fragment);
 }

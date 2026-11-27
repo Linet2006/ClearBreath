@@ -86,3 +86,9 @@ test('generateTailoredPlan produces distinct daily routines across AQI tiers and
   assert.equal(moderateLondon.dailyRoutine[0].riskLevel, 'Low–Moderate');
   assert.equal(hazardousDelhi.dailyRoutine[0].riskLevel, 'Critical');
 });
+
+test('generateTailoredPlan memoizes identical profile and intervention inputs', () => {
+  const first = generateTailoredPlan({ locationId: 'seoul', aqi: 158 }, ['hepa_clean_room']);
+  const second = generateTailoredPlan({ locationId: 'seoul', aqi: 158 }, ['hepa_clean_room']);
+  assert.equal(first, second);
+});

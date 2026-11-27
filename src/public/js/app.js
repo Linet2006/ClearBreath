@@ -11,37 +11,61 @@ const state = {
   locationsById: new Map(),
   activeInterventions: null,
   history: [],
-  isSending: false
+  isSending: false,
+  planAbortController: null,
+  elements: null
 };
 
+const ENGINE_LABELS = Object.freeze({
+  'groq-live': 'Groq Live AI',
+  'gemini-live': 'Gemini Live AI',
+  'clearbreath-local-ai': 'ClearBreath Local AI'
+});
+
+function getElements() {
+  if (!state.elements) {
+    state.elements = {
+      locationSelect: document.getElementById('location-select'),
+      customCityInput: document.getElementById('custom-city-input'),
+      aqiInput: document.getElementById('aqi-input'),
+      householdSizeInput: document.getElementById('household-size-input'),
+      outdoorMinutesInput: document.getElementById('outdoor-minutes-input'),
+      lifestyleNotesInput: document.getElementById('lifestyle-notes-input'),
+      commuteSelect: document.getElementById('commute-select'),
+      homeTypeSelect: document.getElementById('home-type-select'),
+      heatingSelect: document.getElementById('heating-select'),
+      budgetSelect: document.getElementById('budget-select'),
+      profileForm: document.getElementById('profile-form'),
+      chatForm: document.getElementById('chat-form'),
+      chatInput: document.getElementById('chat-input'),
+      chatSubmitBtn: document.getElementById('chat-submit-btn'),
+      engineBadge: document.getElementById('engine-badge')
+    };
+  }
+  return state.elements;
+}
+
 function readProfileFromForm() {
-  const locationId = document.getElementById('location-select').value;
-  const customCityName = document.getElementById('custom-city-input').value.trim();
-  const aqiRaw = document.getElementById('aqi-input').value;
-  const householdSize = Number(document.getElementById('household-size-input').value) || 4;
-  const outdoorRaw = document.getElementById('outdoor-minutes-input')?.value;
-  const lifestyleNotes = document.getElementById('lifestyle-notes-input')?.value.trim() || '';
-  const commute = document.getElementById('commute-select').value;
-  const homeType = document.getElementById('home-type-select').value;
-  const heatingCooking = document.getElementById('heating-select').value;
-  const budget = document.getElementById('budget-select').value;
+  const el = getElements();
+  const aqiRaw = el.aqiInput.value;
+  const outdoorRaw = el.outdoorMinutesInput?.value;
 
   const sensitivities = Array.from(
-    document.querySelectorAll('input[name="sensitivities"]:checked')
-  ).map((el) => el.value);
+    el.profileForm.querySelectorAll('input[name="sensitivities"]:checked')
+  ).map((checkbox) => checkbox.value);
 
   return {
-    locationId,
-    customCityName,
+    locationId: el.locationSelect.value,
+    customCityName: el.customCityInput.value.trim(),
     aqi: aqiRaw === '' ? undefined : Number(aqiRaw),
-    householdSize,
+    householdSize: Number(el.householdSizeInput.value) || 4,
     outdoorMinutes: outdoorRaw === '' || outdoorRaw === undefined ? 45 : Number(outdoorRaw),
-    lifestyleNotes,
+    lifestyleNotes: el.lifestyleNotesInput?.value.trim() || '',
     sensitivities: sensitivities.length > 0 ? sensitivities : ['general_adult'],
-    commute,
-    homeType,
-    heatingCooking,
-    budget
+    commute: el.commuteSelect.value,
+    homeType: el.homeTypeSelect.value,
+    heatingCooking: el.heatingSelect.value,
+    budget: el.budgetSelect.value
   };
 }
 
@@ -50,16 +74,24 @@ async function refreshPlan({ resetInterventions = false } = {}) {
     state.activeInterventions = null;
   }
 
+  if (state.planAbortController) {
+    state.planAbortController.abort();
+  }
+  const controller = new AbortController();
+  state.planAbortController = controller;
+
   const profile = readProfileFromForm();
   try {
-    const plan = await fetchTailoredPlan(profile, state.activeInterventions);
+    const plan = await fetchTailoredPlan(profile, state.activeInterventions, controller.signal);
     state.activeInterventions = plan.activeInterventionIds;
 
     renderImpactSection(plan);
     renderInterventionsList(plan.interventions, plan.activeInterventionIds, handleInterventionToggle);
     renderPlanTabs(plan);
   } catch (err) {
-    appendChatMessage('assistant', `Unable to refresh plan: ${err.message}`);
+    if (err?.name !== 'AbortError') {
+      appendChatMessage('assistant', `Unable to refresh plan: ${err.message}`);
+    }
   }
 }
 
@@ -78,14 +110,13 @@ async function handleSendMessage(messageText) {
   const trimmed = messageText.trim();
   if (!trimmed || state.isSending) return;
 
+  const el = getElements();
   state.isSending = true;
-  const submitBtn = document.getElementById('chat-submit-btn');
-  const inputEl = document.getElementById('chat-input');
-  submitBtn.disabled = true;
-  submitBtn.textContent = 'Thinking...';
+  el.chatSubmitBtn.disabled = true;
+  el.chatSubmitBtn.textContent = 'Thinking...';
 
   appendChatMessage('user', trimmed);
-  inputEl.value = '';
+  el.chatInput.value = '';
 
   const profile = readProfileFromForm();
 
@@ -103,27 +134,23 @@ async function handleSendMessage(messageText) {
       state.history = state.history.slice(-16);
     }
 
-    const engineBadge = document.getElementById('engine-badge');
-    if (response.engine === 'groq-live') engineBadge.textContent = 'Groq Live AI';
-    else if (response.engine === 'gemini-live') engineBadge.textContent = 'Gemini Live AI';
-    else engineBadge.textContent = 'ClearBreath Local AI';
-
+    el.engineBadge.textContent = ENGINE_LABELS[response.engine] || 'ClearBreath Local AI';
     appendChatMessage('assistant', response.reply);
     renderQuickPrompts(response.followUpPrompts || [], handleSendMessage);
 
-    // Sync UI if the user mentioned a new city or AQI directly in chat
+    // Sync UI if the user mentioned a new city directly in chat
     if (response.updatedProfile && response.updatedProfile.locationId !== profile.locationId) {
-      document.getElementById('location-select').value = response.updatedProfile.locationId;
-      document.getElementById('aqi-input').value = response.updatedProfile.aqi;
+      el.locationSelect.value = response.updatedProfile.locationId;
+      el.aqiInput.value = response.updatedProfile.aqi;
       await refreshPlan({ resetInterventions: true });
     }
   } catch (err) {
     appendChatMessage('assistant', `Sorry, I could not process that request: ${err.message}`);
   } finally {
     state.isSending = false;
-    submitBtn.disabled = false;
-    submitBtn.textContent = 'Send';
-    inputEl.focus();
+    el.chatSubmitBtn.disabled = false;
+    el.chatSubmitBtn.textContent = 'Send';
+    el.chatInput.focus();
   }
 }
 
@@ -135,6 +162,7 @@ function setupTabs() {
     for (const tab of tabs) {
       const isSelected = tab === selectedTab;
       tab.setAttribute('aria-selected', String(isSelected));
+      tab.setAttribute('tabindex', isSelected ? '0' : '-1');
       tab.classList.toggle('active', isSelected);
     }
     for (const panel of panels) {
@@ -153,6 +181,12 @@ function setupTabs() {
         const prev = tabs[(idx - 1 + tabs.length) % tabs.length];
         prev.focus();
         activateTab(prev);
+      } else if (event.key === 'Home') {
+        tabs[0].focus();
+        activateTab(tabs[0]);
+      } else if (event.key === 'End') {
+        tabs[tabs.length - 1].focus();
+        activateTab(tabs[tabs.length - 1]);
       }
     });
   });
@@ -160,6 +194,7 @@ function setupTabs() {
 
 async function init() {
   setupTabs();
+  const el = getElements();
 
   try {
     const data = await fetchLocations();
@@ -167,20 +202,16 @@ async function init() {
       state.locationsById.set(loc.id, loc);
     }
   } catch {
-    // Non-fatal: static select options still work
+    // Non-fatal: static select options remain available
   }
 
-  const locationSelect = document.getElementById('location-select');
-  const customCityInput = document.getElementById('custom-city-input');
-  const aqiInput = document.getElementById('aqi-input');
-
-  locationSelect.addEventListener('change', () => {
-    const locId = locationSelect.value;
+  el.locationSelect.addEventListener('change', () => {
+    const locId = el.locationSelect.value;
     const preset = state.locationsById.get(locId);
     if (preset) {
-      aqiInput.value = preset.aqi;
+      el.aqiInput.value = preset.aqi;
       if (locId !== 'custom') {
-        customCityInput.value = preset.name;
+        el.customCityInput.value = preset.name;
       }
     }
     refreshPlan({ resetInterventions: true });
@@ -192,19 +223,18 @@ async function init() {
     inputDebounceTimer = setTimeout(() => refreshPlan({ resetInterventions: false }), 350);
   };
 
-  customCityInput.addEventListener('input', scheduleRefresh);
-  document.getElementById('lifestyle-notes-input')?.addEventListener('input', scheduleRefresh);
+  el.customCityInput.addEventListener('input', scheduleRefresh);
+  el.lifestyleNotesInput?.addEventListener('input', scheduleRefresh);
 
-  document.getElementById('profile-form').addEventListener('change', (event) => {
-    if (event.target !== locationSelect) {
+  el.profileForm.addEventListener('change', (event) => {
+    if (event.target !== el.locationSelect) {
       refreshPlan({ resetInterventions: true });
     }
   });
 
-  document.getElementById('chat-form').addEventListener('submit', (event) => {
+  el.chatForm.addEventListener('submit', (event) => {
     event.preventDefault();
-    const input = document.getElementById('chat-input');
-    handleSendMessage(input.value);
+    handleSendMessage(el.chatInput.value);
   });
 
   await refreshPlan({ resetInterventions: true });
